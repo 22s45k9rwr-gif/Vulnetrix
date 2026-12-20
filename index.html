@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VULNETRIX // Voice Core</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0; height: 100vh; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 24px;
+      background: radial-gradient(circle at center, #0f172a, #020617);
+      color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    #orb {
+      width: 150px; height: 150px; border-radius: 50%;
+      background: radial-gradient(circle, #38bdf8 10%, #0284c7 55%, #0f172a 100%);
+      box-shadow: 0 0 35px rgba(56, 189, 248, 0.6), inset 0 0 25px #e0f2fe;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 900; letter-spacing: 2px; font-size: 13px;
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    #orb.listening {
+      transform: scale(1.12);
+      box-shadow: 0 0 60px rgba(250, 204, 21, 0.9), inset 0 0 30px #fef08a;
+      background: radial-gradient(circle, #facc15 10%, #ca8a04 60%, #0f172a 100%);
+    }
+    #orb.speaking {
+      transform: scale(1.06);
+      box-shadow: 0 0 55px rgba(16, 185, 129, 0.85), inset 0 0 25px #a7f3d0;
+    }
+    #status { font-size: 12px; color: #7dd3fc; letter-spacing: 1px; font-weight: 700; }
+    #log {
+      width: 90%; max-width: 380px; min-height: 90px; padding: 14px;
+      border-radius: 12px; background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      font-size: 13px; line-height: 1.5; text-align: center;
+    }
+    input {
+      width: 90%; max-width: 380px; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.2); background: #0f172a; color: #fff;
+      font-size: 12px; text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div id="status">TAP ORB TO TALK</div>
+  <div id="orb">VULNETRIX</div>
+  <div id="log">Ready. Tap the orb and say "Hello Vulnetrix" or ask me the time.</div>
+  <input id="apiKey" type="password" placeholder="Optional: paste AI API key to answer anything" />
+
+  <script>
+    const orb = document.getElementById('orb');
+    const statusEl = document.getElementById('status');
+    const logEl = document.getElementById('log');
+    const apiInput = document.getElementById('apiKey');
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const synth = window.speechSynthesis;
+
+    // 1. VOICE OUTPUT (SPEAK)
+    function speak(text) {
+      logEl.textContent = text;
+      synth.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.rate = 1.02;
+      utter.pitch = 0.92;
+      utter.onstart = () => {
+        orb.className = 'speaking';
+        statusEl.textContent = 'SPEAKING...';
+      };
+      utter.onend = () => {
+        orb.className = '';
+        statusEl.textContent = 'TAP ORB TO TALK';
+      };
+      synth.speak(utter);
+    }
+
+    // 2. BRAIN (BUILT-IN COMMANDS + OPTIONAL AI FOR EVERYTHING ELSE)
+    async function think(userText) {
+      const t = userText.toLowerCase();
+      statusEl.textContent = 'THINKING...';
+
+      // Fast built-in commands (works offline with no API key)
+      if (t.includes('time')) {
+        return speak(`The time is ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`);
+      }
+      if (t.includes('date') || t.includes('day')) {
+        return speak(`Today is ${new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}.`);
+      }
+      if (t.includes('who are you') || t.includes('your name')) {
+        return speak('I am Vulnetrix, your personal assistant. Systems are online.');
+      }
+
+      // If no API key is pasted yet, give a smart fallback
+      const key = apiInput.value.trim();
+      if (!key) {
+        return speak(`You said: ${userText}. Paste an AI API key below when you want me to understand and answer anything.`);
+      }
+
+      // Connect to Gemini API to understand everything
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{ text: 'You are Vulnetrix, a sharp, calm, JARVIS-style voice assistant. Reply in 1 to 2 short sentences meant to be spoken out loud.' }]
+            },
+            contents: [{ parts: [{ text: userText }] }]
+          })
+        });
+        const data = await res.json();
+        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'I did not catch a response from my core.';
+        speak(reply);
+      } catch (err) {
+        speak('I could not reach the AI server. Check your internet connection or API key.');
+      }
+    }
+
+    // 3. EARS (LISTEN)
+    orb.addEventListener('click', () => {
+      if (!SpeechRec) {
+        return speak('Speech recognition is not supported in this browser preview. Try opening this file in Safari or Chrome.');
+      }
+      const rec = new SpeechRec();
+      rec.lang = 'en-US';
+      rec.interimResults = false;
+
+      rec.onstart = () => {
+        orb.className = 'listening';
+        statusEl.textContent = 'LISTENING...';
+      };
+      rec.onresult = (e) => {
+        const said = e.results[0][0].transcript;
+        logEl.textContent = `You: "${said}"`;
+        think(said);
+      };
+      rec.onerror = () => {
+        orb.className = '';
+        statusEl.textContent = 'DID NOT CATCH THAT — TAP AGAIN';
+      };
+      rec.start();
+    });
+  </script>
+</body>
+</html>
